@@ -65,6 +65,10 @@ class IntegrationTest(unittest.TestCase):
         self.assertEqual(report["model_version"],self.model["version"])
         self.assertEqual(sum(report["holdout"][x] for x in ("tp","fp","tn","fn")),report["splits"][-1]["rows"])
         self.assertLessEqual(report["policy"]["validation_review_rate"],report["policy"]["max_validation_review_rate"])
+        for model in [report["holdout"],*report["models"]]:
+            total=sum(model[k] for k in ("tp","tn","fp","fn"))
+            self.assertAlmostEqual(model["accuracy"],(model["tp"]+model["tn"])/total)
+            self.assertAlmostEqual(model["f1"],2*model["tp"]/max(1,2*model["tp"]+model["fp"]+model["fn"]))
     def test_ui_and_schema(self):
         root=self.client.get("/");self.assertEqual(root.status_code,200);self.assertIn("FraudShield",root.text)
         self.assertEqual(self.client.get("/static/app.js").status_code,200)

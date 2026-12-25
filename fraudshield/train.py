@@ -12,7 +12,7 @@ from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import make_pipeline
 from sklearn.metrics import (average_precision_score,roc_auc_score,precision_score,recall_score,
-                             f1_score,confusion_matrix,brier_score_loss,precision_recall_curve,roc_curve)
+                             f1_score,accuracy_score,confusion_matrix,brier_score_loss,precision_recall_curve,roc_curve)
 from .schema import RAW, SCHEMA, engineer
 from .data import generate,audit
 from .model import component_scores, probabilities
@@ -36,6 +36,7 @@ def metrics(y,p,threshold):
     return dict(pr_auc=float(average_precision_score(y,p)),roc_auc=float(roc_auc_score(y,p)),
                 precision=float(precision_score(y,pred,zero_division=0)),
                 recall=float(recall_score(y,pred,zero_division=0)),f1=float(f1_score(y,pred,zero_division=0)),
+                accuracy=float(accuracy_score(y,pred)),
                 brier=float(brier_score_loss(y,np.clip(p,0,1))),
                 tn=int(tn),fp=int(fp),fn=int(fn),tp=int(tp),threshold=float(threshold))
 

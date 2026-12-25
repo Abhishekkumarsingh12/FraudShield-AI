@@ -59,7 +59,8 @@
     "fp": 657,
     "fn": 136,
     "tp": 201,
-    "threshold": 0.0622203821843541
+    "threshold": 0.0622203821843541,
+    "accuracy": 0.8678333333333333
   },
   "models": [
     {
@@ -74,7 +75,8 @@
       "fn": 134,
       "tp": 203,
       "threshold": 0.6040471252895389,
-      "model": "Logistic regression"
+      "model": "Logistic regression",
+      "accuracy": 0.8648333333333333
     },
     {
       "pr_auc": 0.3257115383088927,
@@ -88,7 +90,8 @@
       "fn": 154,
       "tp": 183,
       "threshold": 0.35771297165468785,
-      "model": "Random forest"
+      "model": "Random forest",
+      "accuracy": 0.8591666666666666
     },
     {
       "pr_auc": 0.36640500751210037,
@@ -102,7 +105,8 @@
       "fn": 138,
       "tp": 199,
       "threshold": 0.05931381300096565,
-      "model": "Gradient boosting"
+      "model": "Gradient boosting",
+      "accuracy": 0.8645
     },
     {
       "pr_auc": 0.3533788280535764,
@@ -116,7 +120,8 @@
       "fn": 139,
       "tp": 198,
       "threshold": 0.07296457226520472,
-      "model": "Neural network"
+      "model": "Neural network",
+      "accuracy": 0.8646666666666667
     },
     {
       "model": "Stacked ensemble",
@@ -130,7 +135,8 @@
       "fp": 657,
       "fn": 136,
       "tp": 201,
-      "threshold": 0.0622203821843541
+      "threshold": 0.0622203821843541,
+      "accuracy": 0.8678333333333333
     }
   ],
   "curves": {

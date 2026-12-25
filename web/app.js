@@ -101,12 +101,12 @@ function chart(id,points,xlabel,ylabel,diagonal=false){
 }
 async function modelPage(){
  const r=await getReport(),m=r.holdout,p=r.policy;
- $("ml-kpis").innerHTML=[kpi("PR-AUC / AP",m.pr_auc.toFixed(3),"Rare-event performance"),kpi("ROC-AUC",m.roc_auc.toFixed(3),"Discrimination"),kpi("Recall",pct(m.recall),"Fraud flagged for review"),kpi("Precision",pct(m.precision),"Flagged cases actually fraud")].join("");
+ $("ml-kpis").innerHTML=[kpi("PR-AUC / AP",m.pr_auc.toFixed(3),"Rare-event performance"),kpi("ROC-AUC",m.roc_auc.toFixed(3),"Discrimination"),kpi("Recall",pct(m.recall),"Fraud flagged for review"),kpi("Precision",pct(m.precision),"Flagged cases actually fraud"),kpi("F1 score",m.f1.toFixed(3),"Precision–recall balance"),kpi("Accuracy",pct(m.accuracy),"Correct labels at review threshold")].join("");
  chart("pr",r.curves.pr,"Recall","Precision");chart("roc",r.curves.roc,"False-positive rate","True-positive rate",true);
  chart("calibration",r.calibration.map(x=>[x.predicted,x.observed]),"Mean predicted risk","Observed rate",true);
  $("matrix").innerHTML='<div class="matrix"><div></div><b>Predicted clean</b><b>Review</b><b>Actual clean</b><div class="cell"><b>'+num(m.tn)+'</b><small>True negative</small></div><div class="cell err"><b>'+num(m.fp)+'</b><small>False positive</small></div><b>Actual fraud</b><div class="cell err"><b>'+num(m.fn)+'</b><small>False negative</small></div><div class="cell"><b>'+num(m.tp)+'</b><small>True positive</small></div></div>';
  $("policy").innerHTML=line("Review threshold",pct(p.review_threshold))+line("Priority threshold",pct(p.priority_threshold))+line("Policy-validation review rate",pct(p.validation_review_rate))+line("Validation review-capacity limit",pct(p.max_validation_review_rate))+line("Holdout review rate",pct(p.test_review_rate))+line("Illustrative holdout cost",num(p.test_cost))+line("No-review baseline cost",num(p.test_no_review_cost));
- $("compare").innerHTML=table(["Model","PR-AUC/AP","ROC-AUC","Recall","Precision","F1","Brier"],r.models.map(x=>[esc(x.model),esc(x.pr_auc.toFixed(3)),esc(x.roc_auc.toFixed(3)),esc(pct(x.recall)),esc(pct(x.precision)),esc(x.f1.toFixed(3)),esc(x.brier.toFixed(3))]));
+ $("compare").innerHTML=table(["Model","PR-AUC/AP","ROC-AUC","Accuracy","Recall","Precision","F1","Brier"],r.models.map(x=>[esc(x.model),esc(x.pr_auc.toFixed(3)),esc(x.roc_auc.toFixed(3)),esc(pct(x.accuracy)),esc(pct(x.recall)),esc(pct(x.precision)),esc(x.f1.toFixed(3)),esc(x.brier.toFixed(3))]));
  const max=Math.max(...r.importance.map(x=>Math.abs(x.ap_drop)),.001);
  $("importance").innerHTML=r.importance.map(x=>bars(schema.find(f=>f.name===x.feature)?.label||x.feature,Math.abs(x.ap_drop),max,x.ap_drop>=0?"#38d6c0":"#ff8585",x.ap_drop.toFixed(3))).join("");
  $("splits").innerHTML=table(["Partition","Transactions","Fraud labels","Start","End"],r.splits.map(x=>[esc(x.name),esc(num(x.rows)),esc(num(x.fraud)),esc(x.start),esc(x.end)]));

@@ -1,5 +1,5 @@
 # FraudShield AI
-**End-to-end credit card transaction fraud detection and explainable risk intelligence**
+**Project description:** End-to-end synthetic credit card transaction fraud detection and explainable risk intelligence with an ML ensemble, neural network, anomaly detection, FastAPI, and an analyst dashboard.
 
 FraudShield AI is a runnable educational portfolio project. It combines supervised machine learning, neural-network AI, unsupervised anomaly detection, cost-sensitive risk policy, a FastAPI scoring service, and a responsive fraud analyst dashboard. It does not require an external AI API or any real cardholder information.
 
@@ -95,7 +95,7 @@ The model's review threshold is selected by minimizing FP × 8 + FN × 300 **ill
 - 40,000 synthetic transactions; 1,913 fraud labels (4.7825%).
 - Final holdout: 6,000 transactions, including 337 fraud labels.
 - Average precision (reported as PR-AUC/AP): **0.382**; ROC-AUC **0.832**.
-- Precision **23.43%**; recall **59.64%**; F1 **0.336**; Brier score **0.04247**.
+- Accuracy **86.78%**; precision **23.43%**; recall **59.64%**; F1 **0.336**; Brier score **0.04247**. Accuracy is misleading on imbalanced data, so prioritize AP, precision, recall and the review-capacity tradeoff.
 - True positives 201; false positives 657; false negatives 136; true negatives 5,006.
 - 858 of 6,000 transactions reviewed (14.3%).
 - Illustrative test policy cost 46,056 units vs no-review baseline 101,100 units. These are assumed penalties, not actual currency savings.
