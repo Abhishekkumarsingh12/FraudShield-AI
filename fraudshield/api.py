@@ -1,0 +1,121 @@
+"""FastAPI service and dashboard. Bind to localhost for this educational demo."""
+from __future__ import annotations
+import io,json,os
+from functools import lru_cache
+from pathlib import Path
+import joblib
+import pandas as pd
+from fastapi import FastAPI,HTTPException,Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from .schema import RAW, SCHEMA, DEFAULT, validate
+from .model import score, probabilities, decision, drift_report
+from .store import Store
+
+ROOT=Path(__file__).resolve().parents[1]
+ART=Path(os.environ.get("FRAUDSHIELD_ARTIFACTS",ROOT/"artifacts"))
+DB=Path(os.environ.get("FRAUDSHIELD_DB",ROOT/"data"/"cases.sqlite3"))
+app=FastAPI(title="FraudShield AI",version="1.0.0",description="Educational risk scoring, local explanations and analyst feedback. Not a payment authorization service.")
+app.mount("/static",StaticFiles(directory=ROOT/"web"),name="static")
+
+@lru_cache
+def load_model():
+    p=ART/"model.joblib"
+    if not p.exists(): raise HTTPException(503,"Train the model first: python -m fraudshield.train")
+    # Load only locally generated or explicitly trusted model artifacts.
+    return joblib.load(p)
+
+@lru_cache
+def store(): return Store(DB)
+
+def clean_rows(rows):
+    try: return validate(rows)
+    except (ValueError,TypeError) as e: raise HTTPException(422,str(e)) from e
+
+def result_for_many(bundle,df):
+    probs=probabilities(bundle,df)
+    results=[]
+    for p in probs:
+        band,action=decision(p,bundle)
+        results.append({"probability":round(float(p),6),"risk_score":round(float(p)*100,2),
+                        "band":band,"action":action,"factors":[],
+                        "ai_summary":f"Estimated fraud probability: {p:.1%}. {action}. Score is not proof of fraud.",
+                        "model_version":bundle["version"]})
+    return results
+
+class PredictRequest(BaseModel):
+    transaction: dict[str,float]
+    save_case: bool=True
+
+class BatchRequest(BaseModel):
+    csv: str
+    save_cases: bool=True
+
+class ReviewRequest(BaseModel):
+    status: str
+
+@app.get("/",include_in_schema=False)
+def dashboard(): return FileResponse(ROOT/"web"/"index.html")
+
+@app.get("/api/health")
+def health():
+    return {"status":"ready" if (ART/"model.joblib").exists() else "training required","demo":True}
+
+@app.get("/api/schema")
+def schema():
+    return {"fields":[dict(name=k,min=v[0],max=v[1],label=v[2],integer=v[3],default=DEFAULT[k]) for k,v in SCHEMA.items()]}
+
+@app.get("/api/report")
+def report():
+    path=ART/"report.json"
+    if not path.exists(): raise HTTPException(503,"No evaluation report. Train model first.")
+    return json.loads(path.read_text())
+
+@app.post("/api/predict")
+def predict(req:PredictRequest):
+    if set(req.transaction)!=set(RAW): raise HTTPException(422,"Transaction must contain exactly the documented feature names; no personal data.")
+    df=clean_rows([req.transaction]);bundle=load_model()
+    r=score(bundle,df)
+    if req.save_case: r["case_id"]=store().save(df.iloc[0].to_dict(),r)
+    return r
+
+@app.post("/api/batch")
+def batch(req:BatchRequest):
+    if len(req.csv)>2_000_000: raise HTTPException(413,"CSV exceeds 2 MB demo limit")
+    try: raw=pd.read_csv(io.StringIO(req.csv))
+    except (ValueError,pd.errors.ParserError) as e: raise HTTPException(422,"Invalid CSV") from e
+    if len(raw)==0 or len(raw)>1000: raise HTTPException(422,"Supply 1 to 1000 transactions")
+    # Extra columns, including IDs and labels in a holdout sample, are not retained.
+    df=clean_rows(raw);bundle=load_model()
+    results=result_for_many(bundle,df)
+    ids=store().save_many(list(zip(df.to_dict("records"),results))) if req.save_cases else [None]*len(results)
+    return {"rows":[dict(row_number=i+1,case_id=ids[i],**r) for i,r in enumerate(results)],
+            "drift":drift_report(bundle,df) if len(df)>=100 else [],
+            "drift_note":"Descriptive PSI only; minimum 100 rows, small samples can be unstable."}
+
+@app.get("/api/cases")
+def cases(limit:int=Query(200,ge=1,le=1000),band:str|None=None,status:str|None=None):
+    return {"cases":store().list(limit,band,status),"stats":store().stats()}
+
+@app.get("/api/cases/{case_id}")
+def case(case_id:str):
+    data=store().get(case_id)
+    if data is None: raise HTTPException(404,"Case not found")
+    # Explain a batch result on demand only when model versions agree.
+    if not data["result"]["factors"] and data["model_version"]==load_model()["version"]:
+        data["result"]=score(load_model(),pd.DataFrame([data["features"]]))
+    return data
+
+@app.post("/api/cases/{case_id}/review")
+def review(case_id:str,req:ReviewRequest):
+    try: data=store().review(case_id,req.status)
+    except ValueError as e: raise HTTPException(422,str(e)) from e
+    if data is None: raise HTTPException(404,"Case not found")
+    return data
+
+@app.get("/api/sample")
+def sample():
+    path=ART/"holdout_sample.csv"
+    if not path.exists(): raise HTTPException(404,"Train model first.")
+    return FileResponse(path,filename="holdout_sample.csv",media_type="text/csv")

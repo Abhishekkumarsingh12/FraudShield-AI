@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>FraudShield AI</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<aside class="sidebar">
+  <div class="brand"><span class="brand-logo">FS</span><div>FraudShield<span class="accent"> AI</span><small>Risk intelligence</small></div></div>
+  <nav><button class="nav active" data-page="overview"><span>◫</span> Overview</button><button class="nav" data-page="score"><span>◎</span> Score transaction</button><button class="nav" data-page="cases"><span>▤</span> Case queue</button><button class="nav" data-page="batch"><span>⇧</span> Batch & drift</button><button class="nav" data-page="model"><span>◈</span> Model laboratory</button></nav>
+  <div class="side-footer"><span class="status-dot"></span> Local demo environment<br><small>Analyst decision support</small><a href="/docs" target="_blank" rel="noopener">API documentation ↗</a></div>
+</aside>
+<main>
+<header class="top"><div><div class="eyebrow">FRAUD OPERATIONS</div><h1 id="page-title">Risk overview</h1></div><div class="header-right"><span class="tag">SYNTHETIC DATA · DEMO</span><button id="refresh" class="secondary">Refresh</button></div></header>
+<div id="notice" role="status" hidden></div>
+<section class="page active" id="overview">
+  <div class="hero"><div><p class="eyebrow">MODEL & OPERATIONS</p><h2>Monitor risk. Investigate with confidence.</h2><p>One workspace for transaction scoring, anomaly detection, model validation and human-led review.</p><button class="primary" data-go="score">Score a transaction →</button></div><div class="hero-graphic"><canvas id="heroCanvas" width="370" height="180" aria-label="Decorative risk network"></canvas></div></div>
+  <div class="section-head"><h2>Live case journal</h2><span class="muted">Scored in this workspace</span></div><div class="cards" id="ops-kpis"></div>
+  <div class="two"><article class="panel"><div class="panel-title"><h3>Risk distribution</h3><span class="muted">Recorded cases</span></div><div id="distribution"></div></article><article class="panel"><div class="panel-title"><h3>Holdout model quality</h3><span class="muted">Synthetic evaluation</span></div><div class="metric-list" id="holdout-kpis"></div></article></div>
+  <article class="panel"><div class="panel-title"><h3>Recent transactions</h3><button class="link" data-go="cases">View queue →</button></div><div id="recent"></div></article>
+</section>
+<section class="page" id="score">
+  <div class="two wide-left"><article class="panel"><div class="panel-title"><div><h3>Transaction inputs</h3><p class="muted">No card number, CVV or personal information.</p></div><button class="secondary" id="reset-input">Reset</button></div><form id="scoring-form"><div class="feature-grid" id="feature-fields"></div><label class="check"><input type="checkbox" id="save-case" checked> Save to case queue</label><button class="primary" type="submit">Evaluate transaction</button></form></article>
+  <article class="panel result-panel"><h3>AI risk assessment</h3><div id="score-result" class="empty">Enter transaction features to receive the estimated probability, recommended review priority and model sensitivity factors.</div></article></div>
+</section>
+<section class="page" id="cases">
+  <article class="panel"><div class="panel-title"><div><h3>Investigation queue</h3><p class="muted">Review recorded predictions and capture analyst decisions.</p></div><div class="filters"><select id="band-filter"><option value="">All risk bands</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select><select id="status-filter"><option value="">All statuses</option><option>OPEN</option><option>CONFIRMED_FRAUD</option><option>FALSE_POSITIVE</option><option>INCONCLUSIVE</option></select></div></div><div id="case-table"></div></article>
+  <article class="panel" id="case-detail" hidden></article>
+</section>
+<section class="page" id="batch">
+ <article class="panel"><div class="panel-title"><div><h3>Batch scoring</h3><p class="muted">Upload a CSV containing the documented numeric features. Maximum 1,000 rows.</p></div><div class="filters"><a class="secondary" href="/api/sample">Get example CSV ↓</a><button class="secondary" id="batch-example">Score demo sample</button></div></div><label class="drop"><input id="csv-file" type="file" accept=".csv,text/csv"><b>Select a CSV file</b><small>Example holdout sample is included for demonstration.</small></label><label class="check"><input id="batch-save" type="checkbox" checked> Save scored transactions to case journal</label><button class="primary" id="batch-run">Score CSV</button><div id="batch-state"></div></article>
+ <article class="panel" id="batch-results" hidden><h3>Batch results</h3><div id="batch-table"></div></article>
+ <article class="panel" id="drift-panel" hidden><h3>Feature drift · Population Stability Index</h3><p class="muted">Comparison against training distributions. Descriptive only; investigate material changes using enough representative observations.</p><div id="drift-results"></div></article>
+</section>
+<section class="page" id="model">
+ <div class="cards" id="ml-kpis"></div>
+ <div class="two"><article class="panel"><h3>Precision–recall curve</h3><p class="muted">Final holdout · rare event detection</p><canvas id="pr" height="240"></canvas></article><article class="panel"><h3>ROC curve</h3><p class="muted">Final holdout · discrimination</p><canvas id="roc" height="240"></canvas></article></div>
+ <div class="two"><article class="panel"><h3>Confusion matrix</h3><p class="muted">Selected review threshold · final holdout</p><div id="matrix"></div></article><article class="panel"><h3>Policy cost simulation</h3><p class="muted">Illustrative cost units, not actual losses.</p><div id="policy"></div></article></div>
+ <article class="panel"><h3>Model comparison</h3><p class="muted">Same unseen chronological holdout; thresholds tuned separately before testing.</p><div id="compare"></div></article>
+ <div class="two"><article class="panel"><h3>Permutation importance</h3><p class="muted">Change in average precision on a holdout subset after perturbing one feature.</p><div id="importance"></div></article><article class="panel"><h3>Reliability curve</h3><p class="muted">Mean estimated probability vs observed fraud rate.</p><canvas id="calibration" height="240"></canvas></article></div>
+ <article class="panel"><h3>Chronological evaluation partitions</h3><div id="splits"></div></article>
+</section>
+<footer>FraudShield AI · Educational prototype. A risk score is not proof of fraud. Decisions require authorized human review.</footer>
+</main><script src="/static/app.js"></script>
+</body></html>
