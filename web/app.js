@@ -16,12 +16,13 @@ function kpi(label,value,sub=""){return '<div class="kpi"><div class="muted">'+e
 function line(label,value){return '<div class="metric-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>'}
 function table(headers,rows){return rows.length?'<div class="table-wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>':'<div class="empty">No records yet.</div>'}
 function bars(label,value,max,colour,display){return '<div class="bar-line"><span>'+esc(label)+'</span><div class="track"><div class="fill" style="width:'+Math.max(0,Math.min(100,value/Math.max(max,1e-9)*100))+'%;background:'+colour+'"></div></div><span class="number">'+esc(display)+'</span></div>'}
-const names={overview:"Risk overview",score:"Score a transaction",cases:"Case queue",batch:"Batch scoring & drift",model:"Model laboratory"};
+const names={overview:"Risk overview",live:"Live fraud monitor",score:"Score a transaction",cases:"Case queue",batch:"Batch scoring & drift",model:"Model laboratory"};
 async function navigate(page){
+  if(currentPage==="live"&&page!=="live")stopLiveView();
   currentPage=page;document.querySelectorAll(".page").forEach(el=>el.classList.toggle("active",el.id===page));
   document.querySelectorAll(".nav").forEach(el=>el.classList.toggle("active",el.dataset.page===page));
   $("page-title").textContent=names[page];note("");
-  try{if(page==="overview")await overview();if(page==="cases")await loadCases();if(page==="model")await modelPage();}catch(e){note(e.message,true)}
+  try{if(page==="live")startLiveView();if(page==="overview")await overview();if(page==="cases")await loadCases();if(page==="model")await modelPage();}catch(e){note(e.message,true)}
 }
 document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>navigate(b.dataset.page));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>navigate(b.dataset.go));
@@ -111,5 +112,81 @@ async function modelPage(){
  $("importance").innerHTML=r.importance.map(x=>bars(schema.find(f=>f.name===x.feature)?.label||x.feature,Math.abs(x.ap_drop),max,x.ap_drop>=0?"#38d6c0":"#ff8585",x.ap_drop.toFixed(3))).join("");
  $("splits").innerHTML=table(["Partition","Transactions","Fraud labels","Start","End"],r.splits.map(x=>[esc(x.name),esc(num(x.rows)),esc(num(x.fraud)),esc(x.start),esc(x.end)]));
 }
+// The feed uses bounded, incremental polling, not a busy loop or an open-ended
+// browser socket. The API independently scores and commits events at arrival.
+let liveEpoch=0, liveActive=false, liveCursor=null, liveRows=[], livePollTimer=null;
+let demoEpoch=0, demoTimer=null, demoRunning=false, demoInFlight=false;
+function liveConnection(text,connected=false){
+ $("live-connection").classList.toggle("connected",connected);
+ $("live-connection").lastElementChild.textContent=text;
+}
+function startLiveView(){
+ if(liveActive)return;
+ liveActive=true;liveCursor=null;liveRows=[];
+ $("live-start").disabled=true;liveConnection("Connecting…");
+ pollLive(++liveEpoch);
+}
+function stopLiveView(){
+ liveActive=false;liveEpoch++;clearTimeout(livePollTimer);stopDemo();
+}
+function renderLive(stats,changed){
+ $("live-kpis").innerHTML=[kpi("Events scored",num(stats.total),"All live workspace events"),kpi("Review alerts",num(stats.high+stats.medium),num(stats.high)+" high priority"),kpi("Events / last min",num(stats.last_minute),"Rolling arrival count"),kpi("Avg. scoring latency",num(stats.avg_latency_ms)+" ms","Model evaluation, not network time")].join("");
+ $("live-distribution").className="";
+ $("live-distribution").innerHTML=[['HIGH',stats.high,'#ff8585'],['MEDIUM',stats.medium,'#f9cb80'],['LOW',stats.low,'#65d9b2']].map(([b,n,c])=>bars(b,n,stats.total||1,c,num(n))).join("");
+ if(!changed)return;
+ $("live-table").className="";
+ $("live-table").innerHTML=table(["Received (UTC)","Event ID","Source","Amount","Fraud risk","Band","Score time","Investigation"],liveRows.map(x=>[esc(x.received_at.replace('T',' ').slice(0,19)),esc(x.event_id.slice(0,8)),esc(x.source==="synthetic"?"Synthetic demo":"API ingestion"),esc(num(x.amount)),esc(pct(x.probability)),band(x.band),esc(num(x.latency_ms)+" ms"),x.case_id?'<button class="link case-open" data-id="'+esc(x.case_id)+'">Review →</button>':'<span class="muted">Monitor</span>']));
+ const alerts=liveRows.filter(x=>x.case_id).slice(0,5);
+ $("live-alerts").className="";
+ $("live-alerts").innerHTML=alerts.length?alerts.map(x=>'<div class="live-alert"><div>'+band(x.band)+' <b>'+esc(pct(x.probability))+'</b><small>'+esc(x.source==="synthetic"?"Synthetic demo":"API ingestion")+' · '+esc(x.event_id.slice(0,8))+'</small></div><button class="link case-open" data-id="'+esc(x.case_id)+'">Open →</button></div>').join(""):'<div class="empty">No review alerts in the recent feed.</div>';
+ bindCaseButtons();
+}
+async function pollLive(epoch){
+ let delay=1000;
+ try{
+  const query=liveCursor===null?"?limit=50":"?limit=100&after="+liveCursor;
+  const response=await api("/api/live/events"+query);
+  if(!liveActive||epoch!==liveEpoch)return;
+  const changed=liveCursor===null||response.reset||response.events.length>0;
+  if(response.reset)liveRows=[];
+  const seen=new Set(liveRows.map(x=>x.seq));
+  liveRows=[...response.events.filter(x=>!seen.has(x.seq)).reverse(),...liveRows].slice(0,50);
+  liveCursor=response.cursor;
+  renderLive(response.stats,changed);liveConnection("Feed online",true);
+  $("live-updated").textContent="Updated "+new Date().toLocaleTimeString();
+  $("live-start").disabled=demoRunning||demoInFlight;
+  if(response.has_more)delay=150;
+ }catch(e){
+  if(!liveActive||epoch!==liveEpoch)return;
+  liveConnection("Feed reconnecting");$("live-updated").textContent=e.message;delay=3000;
+ }finally{if(liveActive&&epoch===liveEpoch)livePollTimer=setTimeout(()=>pollLive(epoch),delay)}
+}
+function stopDemo(){
+ demoRunning=false;demoEpoch++;clearTimeout(demoTimer);
+ $("live-start").disabled=!liveActive||demoInFlight;$("live-stop").disabled=true;
+ $("live-demo-status").textContent="Demo stopped. Incoming API events will still appear here.";
+}
+async function nextDemo(epoch){
+ if(!demoRunning||epoch!==demoEpoch||!liveActive||demoInFlight)return;
+ demoInFlight=true;
+ try{
+  await post("/api/live/demo",{scenario:$("live-scenario").value});
+  if(demoRunning&&epoch===demoEpoch)$("live-demo-status").textContent="Synthetic traffic running. Review candidates are saved automatically.";
+ }catch(e){
+  if(epoch===demoEpoch){stopDemo();$("live-demo-status").textContent="Demo paused: "+e.message;}
+ }finally{
+  demoInFlight=false;
+  if(demoRunning&&epoch===demoEpoch)demoTimer=setTimeout(()=>nextDemo(epoch),Number($("live-speed").value));
+  else if(liveActive)$("live-start").disabled=false;
+ }
+}
+$("live-start").onclick=()=>{
+ if(!liveActive||demoRunning||demoInFlight)return;
+ demoRunning=true;$("live-start").disabled=true;$("live-stop").disabled=false;
+ $("live-demo-status").textContent="Starting synthetic traffic…";nextDemo(++demoEpoch);
+};
+$("live-stop").onclick=stopDemo;
+// Close the generator when the browser tab goes away. No server-side perpetual task.
+window.addEventListener("pagehide",()=>{if(liveActive)stopLiveView()});
 window.addEventListener("resize",()=>{if(currentPage==="model"&&report)modelPage()});
 (async()=>{try{await initForm();await navigate("overview")}catch(e){note(e.message,true)}})();

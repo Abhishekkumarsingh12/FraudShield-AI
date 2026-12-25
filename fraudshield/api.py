@@ -5,18 +5,19 @@ from functools import lru_cache
 from pathlib import Path
 import joblib
 import pandas as pd
-from fastapi import FastAPI,HTTPException,Query,Request
+from fastapi import FastAPI,HTTPException,Query,Request,Response,Header
 from fastapi.responses import FileResponse,JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from .schema import RAW, SCHEMA, DEFAULT, validate
 from .model import score, probabilities, decision, drift_report
-from .store import Store, CaseLimitExceeded
+from .store import Store, CaseLimitExceeded, EventConflict, EventRateLimit
+from .live import LiveEvent, DemoEvent, synthetic_event, normalize_event, evaluate_live
 
 ROOT=Path(__file__).resolve().parents[1]
 ART=Path(os.environ.get("FRAUDSHIELD_ARTIFACTS",ROOT/"artifacts"))
 DB=Path(os.environ.get("FRAUDSHIELD_DB",ROOT/"data"/"cases.sqlite3"))
-app=FastAPI(title="FraudShield AI",version="1.0.0",description="Educational risk scoring, local explanations and analyst feedback. Not a payment authorization service.")
+app=FastAPI(title="FraudShield AI",version="1.1.0",description="Educational risk scoring, local explanations and analyst feedback. Not a payment authorization service.")
 app.mount("/static",StaticFiles(directory=ROOT/"web"),name="static")
 # Public portfolio mode: isolated, temporary visitor journals. Never share the
 # original single-user SQLite journal with anonymous internet visitors.
@@ -26,6 +27,8 @@ SESSION_KEY=secrets.token_bytes(32)
 SESSION_COOKIE="fraudshield_demo"
 SESSION_TTL=86400
 SESSION_LOCK=threading.Lock()
+# Disabled by default and never exposed by the anonymous public demo.
+INGEST_KEY=os.environ.get("FRAUDSHIELD_INGEST_KEY", "")
 
 def signed_session(ident):
     return ident+"."+hmac.new(SESSION_KEY,ident.encode(),hashlib.sha256).hexdigest()
@@ -46,7 +49,7 @@ async def visitor_session(request: Request, call_next):
                 return JSONResponse({"detail":"Request is too large for this public demo."},status_code=413)
         except ValueError:
             return JSONResponse({"detail":"Invalid content length."},status_code=400)
-    if not (request.url.path.startswith("/api/cases") or request.url.path in ("/api/predict","/api/batch")):
+    if not (request.url.path.startswith("/api/cases") or request.url.path in ("/api/predict","/api/batch","/api/live/demo","/api/live/events")):
         return await call_next(request)
     ident=session_id(request.cookies.get(SESSION_COOKIE))
     with SESSION_LOCK:
@@ -85,7 +88,7 @@ def store(): return Store(DB)
 
 @lru_cache(maxsize=256)
 def session_store(path):
-    return Store(path,max_cases=2000)
+    return Store(path,max_cases=2000,max_live_events=2000)
 
 def case_store(request):
     return session_store(SESSION_ROOT/request.state.demo_session/"cases.sqlite3") if PUBLIC_DEMO else store()
@@ -183,3 +186,46 @@ def sample():
     path=ART/"holdout_sample.csv"
     if not path.exists(): raise HTTPException(404,"Train model first.")
     return FileResponse(path,filename="holdout_sample.csv",media_type="text/csv")
+
+
+def process_live(event,request,source):
+    try:
+        ident,occurred,df=normalize_event(event)
+    except (ValueError,TypeError) as e:
+        raise HTTPException(422,str(e)) from e
+    journal=case_store(request);features=df.iloc[0].to_dict()
+    try:
+        existing=journal.lookup_live(ident,occurred,features,source)
+        if existing:
+            return dict(existing,replayed=True),False
+        result,latency=evaluate_live(load_model(),df)
+        row,created=journal.record_live(ident,occurred,features,source,result,latency,rate_limit=PUBLIC_DEMO and source=="synthetic")
+    except EventConflict as e:
+        raise HTTPException(409,str(e)) from e
+    except EventRateLimit as e:
+        raise HTTPException(429,str(e)) from e
+    return dict(row,replayed=not created),created
+
+@app.post("/api/live/ingest",status_code=201)
+def live_ingest(event:LiveEvent,request:Request,response:Response,authorization:str|None=Header(default=None)):
+    """Optional authenticated local source; exact numeric feature schema, no cardholder data."""
+    if PUBLIC_DEMO or len(INGEST_KEY)<32:
+        raise HTTPException(503,"External ingestion disabled. Use the local demo or configure a private ingestion key.")
+    expected="Bearer "+INGEST_KEY
+    if authorization is None or not hmac.compare_digest(authorization.encode(),expected.encode()):
+        raise HTTPException(401,"Invalid ingestion credentials",headers={"WWW-Authenticate":"Bearer"})
+    row,created=process_live(event,request,"external")
+    if not created: response.status_code=200
+    return row
+
+@app.post("/api/live/demo",status_code=201)
+def live_demo(req:DemoEvent,request:Request):
+    """Generate exactly one synthetic transaction and score it immediately."""
+    row,_=process_live(synthetic_event(req.scenario),request,"synthetic")
+    return row
+
+@app.get("/api/live/events")
+def live_events(request:Request,response:Response,after:int|None=Query(default=None,ge=0),limit:int=Query(50,ge=1,le=100)):
+    """Cursor-paginated live feed. Latest 50 on first load; then poll incrementally."""
+    response.headers["Cache-Control"]="private, no-store"
+    return case_store(request).live_feed(after,limit)

@@ -1,5 +1,5 @@
 # FraudShield AI
-**Project description:** End-to-end synthetic credit card transaction fraud detection and explainable risk intelligence with an ML ensemble, neural network, anomaly detection, FastAPI, and an analyst dashboard.
+**Project description:** End-to-end synthetic credit card transaction fraud detection, real-time risk monitoring, and explainable risk intelligence with an ML ensemble, neural network, anomaly detection, FastAPI, and an analyst dashboard.
 
 FraudShield AI is a runnable educational portfolio project. It combines supervised machine learning, neural-network AI, unsupervised anomaly detection, cost-sensitive risk policy, a FastAPI scoring service, and a responsive fraud analyst dashboard. It does not require an external AI API or any real cardholder information.
 
@@ -105,13 +105,14 @@ See `artifacts/report.json` for the full model comparison, curve points, confusi
 
 ## 5. Dashboard workflow
 1. **Overview:** case count, open cases, risk distribution, model performance, recent records.
-2. **Score transaction:** supply numeric behavioral features; receive estimated probability, risk band, local sensitivities, and a natural-language summary.
-3. **Case queue:** open recorded cases, review features, capture dispositions, and inspect status history.
-4. **Batch & drift:** score up to 1,000 rows (2 MB maximum); generate distribution shift diagnostics for batches of at least 100 transactions.
-5. **Model laboratory:** compare classifiers, PR and ROC curves, reliability curve, confusion matrix, feature importance, and cost policy.
+2. **Live fraud monitor:** score a continuous stream of synthetic or authorized test events, watch risk alerts and scoring latency, and open automatically created review cases.
+3. **Score transaction:** supply numeric behavioral features; receive estimated probability, risk band, local sensitivities, and a natural-language summary.
+4. **Case queue:** open recorded cases, review features, capture dispositions, and inspect status history.
+5. **Batch & drift:** score up to 1,000 rows (2 MB maximum); generate distribution shift diagnostics for batches of at least 100 transactions.
+6. **Model laboratory:** compare classifiers, PR and ROC curves, reliability curve, confusion matrix, feature importance, and cost policy.
 
 ## 6. API interface
-All routes are local and available in the interactive API documentation. Example:
+Routes are exposed by the application and available in its interactive API documentation. External live ingestion is opt-in and local/private only. Example:
 ```bash
 curl -X POST http://127.0.0.1:8000/api/predict \
   -H 'Content-Type: application/json' \
@@ -129,6 +130,9 @@ curl -X POST http://127.0.0.1:8000/api/predict \
 | GET | /api/cases/{id} | Case, explanation and audit events |
 | POST | /api/cases/{id}/review | Update disposition |
 | GET | /api/sample | Sample CSV |
+| POST | /api/live/demo | Score one server-generated synthetic event |
+| POST | /api/live/ingest | Authenticated private event ingestion (disabled by default/public mode) |
+| GET | /api/live/events | Cursor-paginated real-time risk feed and operational metrics |
 
 SQLite is created on first use at `data/cases.sqlite3`. Explore its data with the queries in `docs/analytics.sql`. The service reads the `FRAUDSHIELD_DB` and `FRAUDSHIELD_ARTIFACTS` environment variables when provided.
 
@@ -151,7 +155,7 @@ CreditCardFraudAI/
 ```bash
 python -m unittest discover -s tests -v
 ```
-Tests cover deterministic data generation, input ranges, duplicate IDs, feature leakage, threshold capacity, live-style API scoring, case audit events, batch drift, model-version consistency, and dashboard serving.
+Tests include live ingestion authentication, strict feature validation, atomic idempotent retries, review queue creation, incremental pagination, public-session isolation, and UI serving. Tests also cover deterministic data generation, input ranges, duplicate IDs, feature leakage, threshold capacity, live-style API scoring, case audit events, batch drift, model-version consistency, and dashboard serving.
 
 ## 9. Responsible use
 This is an educational, local-only prototype trained on synthetic data. Synthetic patterns and prevalence are not representative of real production fraud. Probabilities and thresholds are not validated on real payment traffic. Local sensitivities are model behaviors, not reasons a person committed fraud. Real deployment requires authorization and data protection, secure authentication/role controls, privacy and payment-data review, real temporal validation, fairness evaluation, robust monitoring, capacity enforcement, independent model governance and formal approval. Do not use the demo to approve, decline or otherwise affect actual payments.
@@ -160,4 +164,49 @@ This is an educational, local-only prototype trained on synthetic data. Syntheti
 
 The repository includes a Render Blueprint (`render.yaml`) using the Dockerfile and a Free web service plan. Connect this repository to Render and deploy the Blueprint. The container binds to the provider's `PORT` and serves the trained model and UI over HTTP behind the hosting platform's HTTPS endpoint.
 
-Public demo mode (`FRAUDSHIELD_PUBLIC_DEMO=1`) isolates anonymous visitors' temporary case journals using signed, secure browser session cookies. The service limits session journal size, and expires older sessions; the free host's ephemeral filesystem means case records can also disappear on restarts or redeploys. Use synthetic inputs only. This is an educational public demo, not a secure production collection system or a confidential persistent case-management system. The local configuration remains available for single-user localhost use.
+Public demo mode (`FRAUDSHIELD_PUBLIC_DEMO=1`) isolates anonymous visitors' temporary case journals and live event feeds using signed, secure browser session cookies. The service limits session journal size, and expires older sessions; the free host's ephemeral filesystem means case records can also disappear on restarts or redeploys. Use synthetic inputs only. This is an educational public demo, not a secure production collection system or a confidential persistent case-management system. The local configuration remains available for single-user localhost use.
+
+## 11. Real-time transaction detection (v1.1)
+
+Open **Live fraud monitor → Start demo traffic**. The browser requests synthetic events at the selected interval (1, 2 or 5 seconds); the server scores each event synchronously using the existing model. The dashboard refreshes the latest event feed incrementally each second while the live page is open. Stop pauses the simulation; leaving the live page also stops synthetic traffic. The mixed demo deliberately injects elevated-risk stress patterns; it is **not** representative of a real fraud rate.
+
+```text
+Authorized test event / synthetic simulator
+    │  POST event_id + occurred_at + validated numeric features
+    ▼
+FastAPI → trained ML ensemble, anomaly model and risk policy
+    │  score + model version + scoring latency
+    ▼
+SQLite transaction → idempotent live event journal
+    └─ MEDIUM/HIGH → open investigation case + audit entry (atomic)
+    │
+    └─ GET live feed (sequence cursor) → monitoring dashboard, risk alerts
+```
+
+- Each event is scored at arrival; score latency is measured around model evaluation only, not end-to-end network or payment authorization latency.
+- The feed tracks total events, review candidates, high-priority alerts, rolling one-minute arrival count and average scoring latency. Live scores are estimates; accuracy/F1 and actual fraud outcomes require observed labels. Existing holdout evaluation remains unchanged.
+- Event UUIDs provide retry idempotency. Replaying the identical event returns the original result (HTTP 200); conflicting content on the same UUID returns 409. New events return 201. Medium/high predictions create one review case and audit entry atomically with ingestion; low predictions stay in the feed.
+- The feed initially returns the most recent 50 events. Subsequent calls use `after=<cursor>` and page through at most 100 events; `has_more` signals backlog. The public workspace limits live events and cases to 2,000 each and permits at most two synthetic events/second per workspace. Existing local SQLite persists automatically; there is no autonomous background simulator.
+
+### Authenticated local ingestion (optional)
+
+For a private local event producer, generate a random key and start the API from the same shell. **Do not commit the key** or use a shared public demo service.
+
+```bash
+export FRAUDSHIELD_INGEST_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+python -m uvicorn fraudshield.api:app --host 127.0.0.1 --port 8000
+```
+
+To send synthetic traffic, open another terminal in the project, activate its virtual environment, set the same key (using your approved secret-storage method), and run:
+
+```bash
+python -m fraudshield.publisher --count 20 --interval 1 --scenario stress
+```
+
+The producer sends actual HTTP events to the ingestion endpoint, not fabricated dashboard values. The API's `external` source label means delivered through the private API, **not** verified real banking traffic. `POST /api/live/ingest` requires `Authorization: Bearer <key>` and is disabled when `FRAUDSHIELD_PUBLIC_DEMO=1` or when the key is shorter than 32 characters. Event contract:
+
+- `event_id`: unique opaque UUID generated by the source (never a card/account identifier).
+- `occurred_at`: timezone-aware ISO-8601 event timestamp.
+- `transaction`: exactly the 12 numeric fields from `/api/schema`, computed as of the event time. Extra fields are rejected. Never send PAN, CVV, names, or other sensitive information.
+
+This is synchronous, local, single-service scoring with a SQLite journal and near-real-time dashboard polling—not Kafka streaming infrastructure or a production payment-network integration. Real payment feeds require an explicitly authorized provider, secure ingress and authenticated read/review APIs, durable queue/stream processing, monitoring, rate limiting, retention policy, payment data and privacy protections, independently validated real-world model, and approved controls. The local inspection endpoints are unauthenticated and must stay on a trusted isolated host; public demo external ingestion remains disabled. The demo never automatically approves, declines, blocks, or holds payments.
