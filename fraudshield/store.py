@@ -5,8 +5,12 @@ from pathlib import Path
 from datetime import datetime,timezone
 from uuid import uuid4
 
+class CaseLimitExceeded(Exception):
+    pass
+
 class Store:
-    def __init__(self,path):
+    def __init__(self,path,max_cases=None):
+        self.max_cases=max_cases
         self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True)
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
@@ -36,6 +40,11 @@ class Store:
         now=datetime.now(timezone.utc).isoformat()
         ids=[]
         with self.connect() as db:
+            if self.max_cases is not None:
+                db.execute("BEGIN IMMEDIATE")
+                count=db.execute("SELECT COUNT(*) FROM cases").fetchone()[0]
+                if count+len(pairs)>self.max_cases:
+                    raise CaseLimitExceeded("This demo journal is full. Score without saving cases, or return after session expiry.")
             for features,result in pairs:
                 ident=uuid4().hex[:16]; ids.append(ident)
                 db.execute("INSERT INTO cases(id,created_at,features,result,band,probability,status,model_version) VALUES (?,?,?,?,?,?,?,?)",

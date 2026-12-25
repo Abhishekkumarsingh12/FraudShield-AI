@@ -155,3 +155,9 @@ Tests cover deterministic data generation, input ranges, duplicate IDs, feature 
 
 ## 9. Responsible use
 This is an educational, local-only prototype trained on synthetic data. Synthetic patterns and prevalence are not representative of real production fraud. Probabilities and thresholds are not validated on real payment traffic. Local sensitivities are model behaviors, not reasons a person committed fraud. Real deployment requires authorization and data protection, secure authentication/role controls, privacy and payment-data review, real temporal validation, fairness evaluation, robust monitoring, capacity enforcement, independent model governance and formal approval. Do not use the demo to approve, decline or otherwise affect actual payments.
+
+## 10. Deploy the public portfolio demo
+
+The repository includes a Render Blueprint (`render.yaml`) using the Dockerfile and a Free web service plan. Connect this repository to Render and deploy the Blueprint. The container binds to the provider's `PORT` and serves the trained model and UI over HTTP behind the hosting platform's HTTPS endpoint.
+
+Public demo mode (`FRAUDSHIELD_PUBLIC_DEMO=1`) isolates anonymous visitors' temporary case journals using signed, secure browser session cookies. The service limits session journal size, and expires older sessions; the free host's ephemeral filesystem means case records can also disappear on restarts or redeploys. Use synthetic inputs only. This is an educational public demo, not a secure production collection system or a confidential persistent case-management system. The local configuration remains available for single-user localhost use.
